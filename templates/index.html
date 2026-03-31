@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF & Image Combiner</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📄 PDF & Image Combiner</h1>
+            <p>Combine multiple PDFs and images into a single PDF document</p>
+        </header>
+
+        <div class="main-content">
+            <!-- Upload Section -->
+            <div class="section">
+                <h2>Step 1: Upload Files</h2>
+                <div class="upload-area" id="uploadArea">
+                    <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="17 8 12 3 7 8"></polyline>
+                        <line x1="12" y1="3" x2="12" y2="15"></line>
+                    </svg>
+                    <p class="upload-text">Drag and drop files here or click to select</p>
+                    <p class="upload-hint">Supported: PDF, PNG, JPG, JPEG, GIF, BMP, TIFF</p>
+                    <input type="file" id="fileInput" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.bmp,.tiff" hidden>
+                </div>
+
+                <!-- Files List -->
+                <div id="filesList" class="files-list" style="display: none;">
+                    <h3>Selected Files:</h3>
+                    <ul id="filesUl"></ul>
+                    <button class="btn btn-danger btn-sm" onclick="clearFiles()">Clear All</button>
+                </div>
+            </div>
+
+            <!-- Combine Section -->
+            <div class="section">
+                <h2>Step 2: Configure Output</h2>
+                <div class="form-group">
+                    <label for="outputName">Output PDF Name:</label>
+                    <input type="text" id="outputName" placeholder="combined_document" value="combined_document" class="input">
+                </div>
+                <button id="combineBtn" class="btn btn-primary" onclick="combineFiles()" disabled>
+                    <span class="spinner" id="spinner" style="display: none;"></span>
+                    Combine Files
+                </button>
+            </div>
+
+            <!-- Status Messages -->
+            <div id="message" class="message" style="display: none;"></div>
+
+            <!-- Combined Files Section -->
+            <div class="section">
+                <h2>Combined PDFs</h2>
+                <div id="combinedFilesList" class="combined-files">
+                    <p class="loading-text">Loading files...</p>
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            <p>PDF Combiner - Combine your documents easily</p>
+        </footer>
+    </div>
+
+    <script>
+        let uploadedFiles = [];
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            setupDragAndDrop();
+            loadCombinedFiles();
+            setInterval(loadCombinedFiles, 5000); // Refresh every 5 seconds
+        });
+
+        // Drag and Drop
+        function setupDragAndDrop() {
+            const uploadArea = document.getElementById('uploadArea');
+
+            uploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                uploadArea.classList.add('dragover');
+            });
+
+            uploadArea.addEventListener('dragleave', () => {
+                uploadArea.classList.remove('dragover');
+            });
+
+            uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                uploadArea.classList.remove('dragover');
+                handleFiles(e.dataTransfer.files);
+            });
+
+            uploadArea.addEventListener('click', () => {
+                document.getElementById('fileInput').click();
+            });
+
+            document.getElementById('fileInput').addEventListener('change', (e) => {
+                handleFiles(e.target.files);
+            });
+        }
+
+        function handleFiles(files) {
+            for (let file of files) {
+                if (uploadedFiles.find(f => f.name === file.name)) {
+                    alert(`File ${file.name} is already added`);
+                    continue;
+                }
+                uploadedFiles.push(file);
+            }
+            displayFiles();
+            uploadFilesToServer();
+        }
+
+        function displayFiles() {
+            const filesList = document.getElementById('filesList');
+            const filesUl = document.getElementById('filesUl');
+
+            if (uploadedFiles.length === 0) {
+                filesList.style.display = 'none';
+                return;
+            }
+
+            filesList.style.display = 'block';
+            filesUl.innerHTML = '';
+
+            uploadedFiles.forEach((file, index) => {
+                const li = document.createElement('li');
+                li.innerHTML = `
+                    <span class="file-info">
+                        <span class="file-name">${file.name}</span>
+                        <span class="file-size">${formatFileSize(file.size)}</span>
+                    </span>
+                    <button class="btn-remove" onclick="removeFile(${index})">×</button>
+                `;
+                filesUl.appendChild(li);
+            });
+
+            document.getElementById('combineBtn').disabled = false;
+        }
+
+        function removeFile(index) {
+            uploadedFiles.splice(index, 1);
+            displayFiles();
+            if (uploadedFiles.length === 0) {
+                document.getElementById('combineBtn').disabled = true;
+            }
+        }
+
+        function clearFiles() {
+            uploadedFiles = [];
+            displayFiles();
+            document.getElementById('combineBtn').disabled = true;
+        }
+
+        function uploadFilesToServer() {
+            const formData = new FormData();
+            uploadedFiles.forEach(file => {
+                formData.append('files', file);
+            });
+
+            fetch('/upload', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    showMessage(data.error, 'error');
+                }
+            })
+            .catch(error => {
+                console.error('Error uploading files:', error);
+                showMessage('Error uploading files', 'error');
+            });
+        }
+
+        function combineFiles() {
+            if (uploadedFiles.length === 0) {
+                showMessage('Please select files first', 'error');
+                return;
+            }
+
+            const outputName = document.getElementById('outputName').value || 'combined_document';
+            const combineBtn = document.getElementById('combineBtn');
+            const spinner = document.getElementById('spinner');
+
+            combineBtn.disabled = true;
+            spinner.style.display = 'inline-block';
+
+            const filesList = uploadedFiles.map((file, index) => ({
+                filename: file.name,
+                path: `uploads/${file.name}`,
+                type: file.name.split('.').pop().toLowerCase()
+            }));
+
+            fetch('/combine', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    files: filesList,
+                    output_name: outputName
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                spinner.style.display = 'none';
+                combineBtn.disabled = false;
+
+                if (data.success) {
+                    showMessage(`✓ ${data.message}`, 'success');
+                    clearFiles();
+                    document.getElementById('outputName').value = 'combined_document';
+                    loadCombinedFiles();
+                } else {
+                    showMessage(`✗ ${data.error}`, 'error');
+                    combineBtn.disabled = false;
+                }
+            })
+            .catch(error => {
+                console.error('Error combining files:', error);
+                showMessage('Error combining files', 'error');
+                spinner.style.display = 'none';
+                combineBtn.disabled = false;
+            });
+        }
+
+        function loadCombinedFiles() {
+            fetch('/files')
+            .then(response => response.json())
+            .then(data => {
+                const combinedFilesList = document.getElementById('combinedFilesList');
+                
+                if (data.files.length === 0) {
+                    combinedFilesList.innerHTML = '<p class="loading-text">No combined PDFs yet. Create one by combining files above.</p>';
+                    return;
+                }
+
+                let html = '<div class="files-grid">';
+                data.files.forEach(file => {
+                    const created = new Date(file.created).toLocaleString();
+                    html += `
+                        <div class="file-card">
+                            <div class="file-card-header">
+                                <span class="file-card-name">${file.filename}</span>
+                            </div>
+                            <div class="file-card-info">
+                                <p>Size: ${formatFileSize(file.size)}</p>
+                                <p>Created: ${created}</p>
+                            </div>
+                            <div class="file-card-actions">
+                                <a href="/download/${file.filename}" class="btn btn-success btn-sm">Download</a>
+                                <button class="btn btn-danger btn-sm" onclick="deleteFile('${file.filename}')">Delete</button>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                combinedFilesList.innerHTML = html;
+            })
+            .catch(error => {
+                console.error('Error loading files:', error);
+            });
+        }
+
+        function deleteFile(filename) {
+            if (!confirm(`Are you sure you want to delete ${filename}?`)) {
+                return;
+            }
+
+            fetch('/cleanup', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ filename: filename })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    showMessage('✓ File deleted successfully', 'success');
+                    loadCombinedFiles();
+                } else {
+                    showMessage(`✗ ${data.error}`, 'error');
+                }
+            })
+            .catch(error => {
+                console.error('Error deleting file:', error);
+                showMessage('Error deleting file', 'error');
+            });
+        }
+
+        function showMessage(message, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = message;
+            messageDiv.className = `message ${type}`;
+            messageDiv.style.display = 'block';
+
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, 5000);
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i];
+        }
+    </script>
+</body>
+</html>
